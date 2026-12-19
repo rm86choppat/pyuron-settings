@@ -1,0 +1,16 @@
+{
+  "name": "Pyuron 設定",
+  "short_name": "Pyuron",
+  "description": "Pyuron 右R の接続先切替とキー変更（有線 USB / Web Serial）",
+  "id": "./settings.html",
+  "start_url": "./settings.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "lang": "ja",
+  "icons": [
+    { "src": "icons/pyuron-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/pyuron-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

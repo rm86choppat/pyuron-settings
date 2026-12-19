@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pyuron 設定</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/pyuron-192.png">
+<meta name="theme-color" content="#111111">
+<style>
+  body{font-family:system-ui,"Noto Sans JP",sans-serif;background:#111;color:#eee;margin:24px;max-width:960px}
+  h1{font-size:22px} small,.note{color:#aaa;font-size:13px}
+  .bar,.card{background:#1c1c22;border-radius:12px;padding:16px;margin:12px 0}
+  button,select{background:#333;color:#eee;border:1px solid #555;border-radius:8px;padding:10px 14px;margin:4px;font-size:15px}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .on{background:#2563eb;border-color:#2563eb}
+  .row{display:flex;gap:8px;margin:4px 0}
+  .key{width:64px;height:56px;margin:0;padding:4px;font-size:13px}
+  .key.over{border-color:#f59e0b}
+  .sel{outline:3px solid #f59e0b}
+  .status{margin-left:8px}
+  .err{color:#f87171} .ok{color:#4ade80}
+  #unsupported{display:none;background:#7f1d1d}
+</style>
+</head>
+<body>
+<h1>Pyuron 設定 <small id="conn-sub">未接続</small></h1>
+
+<div class="bar" id="unsupported">この環境では USB・Bluetooth 設定を利用できません。Windows の Chrome または Edge でランチャーから開いてください。</div>
+
+<div class="bar">
+  <b>接続</b>
+  <button class="on" id="mode-usb" aria-pressed="true">有線 USB</button>
+  <button id="mode-ble" aria-pressed="false">無線 Bluetooth</button>
+  <button id="connect">右Rに接続</button>
+  <button id="disconnect" disabled>切断</button>
+  <span class="status" id="conn-status">右R：未接続</span>
+</div>
+
+<div class="card">
+  <b>今つながっているデバイス</b>
+  <div id="targets"></div>
+  <small id="target-note"></small>
+  <div class="status" id="target-status"></div>
+  <details id="host-bond" hidden>
+    <summary>Bluetooth ホスト枠の登録消去</summary>
+    <div id="host-bond-slot"></div>
+    <button id="host-bond-refresh" type="button">枠の状態を更新</button>
+    <button id="host-bond-clear" type="button" disabled>登録を消去</button>
+    <div id="host-bond-status" class="status" role="status"></div>
+  </details>
+</div>
+
+<div class="card" id="pointer-card">
+  <b>カーソル加速</b> <span id="pointer-bank" class="note"></span><br>
+  <span id="pointer-modes"></span>
+  <button class="on" id="pointer-save" disabled>保存</button>
+  <span class="status" id="pointer-status"></span><br>
+  <small>右球の動きです。今のOSの設定だけが変わります。保存は右R本体に書き込まれ、電源を入れ直しても残ります。</small>
+</div>
+
+<div class="card">
+  <b>キー変更</b>
+  OS <span id="banks"></span>
+  <br>レイヤー
+  <button class="on" data-layer="0">基本</button>
+  <button disabled title="現在のファームは基本レイヤーのみ変更できます">親指</button>
+  <button disabled title="現在のファームは基本レイヤーのみ変更できます">F1-F12</button>
+  <button disabled title="現在のファームは基本レイヤーのみ変更できます">数字・記号</button>
+  <div class="note">基本レイヤーを編集できます。暗いキーは変更できません。</div>
+  <div id="keys"></div>
+</div>
+
+<div class="card">
+  <b id="sel-title">選択中：なし</b><br>
+  タップ <select id="tap-code" disabled></select>
+  <button class="on" id="save" disabled>保存</button>
+  <button id="reset" disabled>初期値に戻す</button>
+  <div class="status" id="key-status"></div>
+  <div id="hold-editor" hidden>
+    <label for="hold-code">長押し</label> <select id="hold-code" disabled></select>
+    <button class="on" id="hold-save" disabled>長押しを保存</button>
+    <button id="hold-reset" disabled>長押しを初期値に戻す</button>
+    <div class="status" id="hold-status"></div>
+  </div>
+  <small>保存は右R本体に書き込まれ、電源を入れ直しても残ります。</small>
+</div>
+
+<div class="card">
+  <b>設定ファイル（一括変更）</b><br>
+  <button id="kf-export" disabled>今の設定を書き出す</button>
+  <button id="kf-open" disabled>ファイルを読み込む</button><input type="file" id="kf-file" accept=".json,application/json" hidden>
+  用意済み <select id="kf-preset" disabled><option value="">（選ぶ）</option></select>
+  <div id="kf-summary" class="note"></div>
+  <ul id="kf-changes" class="note"></ul>
+  <button class="on" id="kf-apply" disabled>まとめて適用</button>
+  <button id="kf-cancel" disabled>やめる</button>
+  <div class="status" id="kf-status"></div>
+  <small>読み込んだ内容は適用前に一覧で確認できます。適用は1キーずつ本体へ保存して読み戻します。設定ファイルで変更できるのはタップだけです。</small>
+</div>
+
+<script type="module" src="settings-app.js"></script>
+</body>
+</html>

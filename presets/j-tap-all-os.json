@@ -1,0 +1,11 @@
+{
+  "format": "pyuron-keys",
+  "version": 1,
+  "title": "J（P16）のタップをJに揃える（全OS）",
+  "note": "J長押しCtrlはファーム（候補 d24be77 Pyuron_R_JCtrl_Settings.uf2）に入っている。ここではタップがJ以外に上書きされていたら戻すだけ",
+  "keys": [
+    { "os": "Windows", "position": 16, "tap": "J", "hold": "keep" },
+    { "os": "Mac", "position": 16, "tap": "J", "hold": "keep" },
+    { "os": "Android", "position": 16, "tap": "J", "hold": "keep" }
+  ]
+}

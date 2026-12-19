@@ -1,0 +1,5 @@
+{
+  "presets": [
+    { "file": "j-tap-all-os.json", "title": "J（P16）のタップをJに揃える（全OS）※長押しCtrlはファーム側" }
+  ]
+}
