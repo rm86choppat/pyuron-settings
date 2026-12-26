@@ -1,6 +1,6 @@
 // Offline shell for the Pyuron settings app. Network first, cache as fallback,
 // so an updated page is picked up whenever the site is reachable.
-const CACHE = "pyuron-settings-v6";
+const CACHE = "pyuron-settings-v8";
 const SHELL = ["settings.html", "settings-app.js", "pyuron-serial.js", "pyuron-ble.js", "pyuron-keyfile.js", "manifest.webmanifest",
   "icons/pyuron-192.png", "icons/pyuron-512.png"];
 

@@ -3,8 +3,8 @@
 
 export const PROTOCOL_VERSION = "1";
 export const DEFAULT_MODEL = "Pyuron-R";
-export const MAX_REQUEST_BYTES = 160;
-export const SUPPORTED_FIRMWARES = new Set(["read-v1", "switch-v1", "key-v1", "hold-v1"]);
+export const MAX_REQUEST_BYTES = 256;
+export const SUPPORTED_FIRMWARES = new Set(["read-v1", "switch-v1", "key-v1", "hold-v1", "hosts-v1"]);
 const VALID_TRANSPORTS = new Set(["NONE", "USB", "BLE"]);
 
 export const BANK_NAMES = ["Windows", "Mac", "Android"];
@@ -68,22 +68,51 @@ function parseHexByte(tok, label) {
   return parseInt(tok, 16);
 }
 
-export function parseTargets(t) {
+function isHostId(value) {
+  return isLowerHex(value, 16) && value !== "0000000000000000";
+}
+
+export function encodeHostName(value) {
+  const name = value.trim().normalize("NFC");
+  const bytes = new TextEncoder().encode(name);
+  if (!bytes.length || bytes.length > 24 || /[\u0000-\u001f\u007f-\u009f]/u.test(name)) {
+    throw new RangeError("名前は1〜24 UTF-8バイトで入力してください");
+  }
+  return btoa(String.fromCharCode(...bytes)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function decodeHostName(encoded) {
+  if (encoded === "-") return "";
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(encoded)) throw new ProtocolError("Malformed host name");
+  try {
+    const raw = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+    const name = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+    if (!raw.length || raw.length > 24 || /[\u0000-\u001f\u007f-\u009f]/u.test(name)) throw new Error("Invalid name");
+    return name;
+  } catch {
+    throw new ProtocolError("Malformed host name");
+  }
+}
+
+export function parseTargets(t, slots = 3) {
   if (t.length !== 8) throw new ProtocolError(`Expected 8 TARGETS fields, got ${t.length}`);
   const [current, curSlot, preferred, selSlot, usbReady, osBank, reg, conn] = t;
   if (!VALID_TRANSPORTS.has(current) || !VALID_TRANSPORTS.has(preferred)) {
     throw new ProtocolError(`Invalid transport in TARGETS: ${current}/${preferred}`);
   }
   if (usbReady !== "0" && usbReady !== "1") throw new ProtocolError(`Invalid usb_ready: ${usbReady}`);
+  const registeredMask = parseIntField(reg, 0, (1 << slots) - 1, "registered_mask");
+  const connectedMask = parseIntField(conn, 0, (1 << slots) - 1, "connected_mask");
+  if (connectedMask & ~registeredMask) throw new ProtocolError("Connected host is not registered");
   return {
     current,
-    currentSlot: parseIntField(curSlot, -1, 2, "current_slot"),
+    currentSlot: parseIntField(curSlot, -1, slots - 1, "current_slot"),
     preferred,
-    selectedSlot: parseIntField(selSlot, 0, 2, "selected_slot"),
+    selectedSlot: parseIntField(selSlot, 0, slots - 1, "selected_slot"),
     usbReady: usbReady === "1",
     osBank: parseIntField(osBank, -1, 2, "os_bank"),
-    registeredMask: parseIntField(reg, 0, 7, "registered_mask"),
-    connectedMask: parseIntField(conn, 0, 7, "connected_mask"),
+    registeredMask,
+    connectedMask,
   };
 }
 
@@ -226,8 +255,10 @@ export class PyuronDevice {
     this.identity = {
       model, firmware, layoutId, unitId,
       supportsTargetSwitch: firmware !== "read-v1",
-      supportsKeyEdit: firmware === "key-v1" || firmware === "hold-v1",
-      supportsHoldEdit: firmware === "hold-v1",
+      supportsKeyEdit: firmware !== "read-v1" && firmware !== "switch-v1",
+      supportsHoldEdit: firmware === "hold-v1" || firmware === "hosts-v1",
+      supportsHosts: firmware === "hosts-v1",
+      slots: firmware === "hosts-v1" ? 5 : 3,
     };
     return this.identity;
   }
@@ -235,7 +266,7 @@ export class PyuronDevice {
   async getTargets() {
     const { kind, payload } = await this._exchange(`GET_TARGETS ${this._prefix()}`);
     if (kind !== "TARGETS") throw new ProtocolError(`Expected OK TARGETS, got OK ${kind}`);
-    return parseTargets(payload);
+    return parseTargets(payload, this.identity.slots);
   }
 
   async setTarget(transport, slot = null) {
@@ -245,15 +276,83 @@ export class PyuronDevice {
       if (slot != null) throw new RangeError("USB target must not specify a BLE slot");
       arg = "USB";
     } else if (transport === "BLE") {
-      if (!(slot >= 0 && slot < 3)) throw new RangeError(`BLE slot must be 0..2: ${slot}`);
+      if (!Number.isInteger(slot) || slot < 0 || slot >= this.identity.slots) throw new RangeError(`BLE slot out of range: ${slot}`);
       arg = `BLE ${slot}`;
     } else {
       throw new RangeError(`Unsupported transport: ${transport}`);
     }
     const { kind, payload } = await this._exchange(`SET_TARGET ${this._prefix()} ${arg}`, { timeoutMs: this.switchTimeoutMs });
     if (kind !== "TARGETS") throw new ProtocolError(`Expected OK TARGETS, got OK ${kind}`);
-    parseTargets(payload);
+    parseTargets(payload, this.identity.slots);
     return this.getTargets();
+  }
+
+  async getHosts() {
+    if (!this._ident().supportsHosts) throw new IdentityMismatchError("Firmware does not support host management");
+    // A state change anywhere during the list invalidates all of its rows.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { kind, payload } = await this._exchange(`HOST_LIST ${this._prefix()}`);
+        if (kind !== "HOSTS" || payload.length !== 4) throw new ProtocolError("Malformed HOSTS");
+        const [rev, count, input, selected] = payload;
+        if (!isLowerHex(rev, 24) || (!isHostId(input) && !["USB", "NONE"].includes(input)) ||
+            (!isHostId(selected) && selected !== "-")) throw new ProtocolError("Malformed host identifiers");
+        const rows = [];
+        for (let i = 0; i < parseIntField(count, 0, 5, "host_count"); i++) {
+          const reply = await this._exchange(`HOST_GET ${this._prefix()} ${rev} ${i}`);
+          if (reply.kind !== "HOST" || reply.payload.length !== 7 || reply.payload[0] !== rev) {
+            throw new ProtocolError("Malformed HOST row");
+          }
+          const [, id, os, name64, stage, registered, connected] = reply.payload;
+          if (!isHostId(id) || rows.some((row) => row.id === id) || !["0", "1"].includes(registered) ||
+              !["0", "1"].includes(connected) || (connected === "1" && registered !== "1")) {
+            throw new ProtocolError("Invalid HOST row");
+          }
+          rows.push({ id, os: parseIntField(os, -1, 2, "host_os"), name: decodeHostName(name64),
+            stage: parseIntField(stage, 1, 5, "host_stage"), registered: registered === "1", connected: connected === "1" });
+        }
+        if ((isHostId(input) && !rows.some((row) => row.id === input && row.connected)) ||
+            (isHostId(selected) && !rows.some((row) => row.id === selected))) throw new ProtocolError("Host list references missing row");
+        return { rev, input, selected, rows };
+      } catch (error) {
+        if (!(error instanceof DeviceCommandError) || error.code !== "STALE" || attempt === 1) throw error;
+      }
+    }
+  }
+
+  async changeHost(command, rev, id, os = null, name = null) {
+    if (!this._ident().supportsHosts || !isLowerHex(rev, 24)) throw new ProtocolError("Invalid host revision");
+    if (!["HOST_EDIT", "HOST_ADD", "HOST_SELECT", "HOST_CANCEL", "HOST_RESUME", "HOST_ACCEPT", "HOST_ABORT"].includes(command)) {
+      throw new RangeError("Unsupported host operation");
+    }
+    let args = rev;
+    if (command !== "HOST_ADD") {
+      if (!isHostId(id)) throw new ProtocolError("Invalid host ID");
+      args += ` ${id}`;
+    }
+    if (command === "HOST_EDIT" || command === "HOST_ADD") {
+      if (!Number.isInteger(os) || os < 0 || os > 2) throw new RangeError("Invalid OS bank");
+      args += ` ${os} ${command === "HOST_ADD" && !name.trim() ? "-" : encodeHostName(name)}`;
+    }
+    const { kind, payload } = await this._exchange(`${command} ${this._prefix()} ${args}`, { timeoutMs: this.switchTimeoutMs });
+    if (kind !== "HOST_ACK" || payload.length !== 1 || !isLowerHex(payload[0], 24)) throw new ProtocolError("Malformed HOST_ACK");
+  }
+
+  async prepareHostRepair(rev, id) {
+    if (!this._ident().supportsHosts || !isLowerHex(rev, 24) || !isHostId(id)) throw new ProtocolError("Invalid host selection");
+    const { kind, payload } = await this._exchange(`HOST_PREP ${this._prefix()} ${rev} ${id}`, { timeoutMs: this.switchTimeoutMs });
+    if (kind !== "HOST_PREP" || payload.length !== 2 || !isLowerHex(payload[0], 24) || !isHostId(payload[1])) {
+      throw new ProtocolError("Malformed HOST_PREP");
+    }
+    return { rev: payload[0], token: payload[1] };
+  }
+
+  async finishHostRepair(rev, id, token, confirmed) {
+    if (!this._ident().supportsHosts || !isLowerHex(rev, 24) || !isHostId(id) || !isHostId(token)) throw new ProtocolError("Invalid repair confirmation");
+    const body = confirmed ? `HOST_REPAIR ${this._prefix()} ${rev} ${id} ${token} CONFIRM` :
+      `HOST_ABORT ${this._prefix()} ${rev} ${id}`;
+    const { kind, payload } = await this._exchange(body, { timeoutMs: this.switchTimeoutMs });
+    if (kind !== "HOST_ACK" || payload.length !== 1 || !isLowerHex(payload[0], 24)) throw new ProtocolError("Malformed HOST_ACK");
   }
 
   async getKey(bank, layer, position) {
@@ -354,7 +453,7 @@ class PyuronSerialDevice extends PyuronDevice {
     }
     const { kind, payload } = await this._exchange(`CLEAR_HOST_BOND ${this._prefix()} ${slot} CONFIRM`);
     if (kind !== "TARGETS") throw new ProtocolError(`Expected OK TARGETS, got OK ${kind}`);
-    return parseTargets(payload);
+    return parseTargets(payload, this.identity.slots);
   }
 }
 

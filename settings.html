@@ -20,6 +20,32 @@
   .sel{outline:3px solid #f59e0b}
   .status{margin-left:8px}
   .err{color:#f87171} .ok{color:#4ade80}
+  #host-input,.next-step,#host-repair{line-height:1.65;overflow-wrap:anywhere;border-radius:8px;padding:10px 12px;margin:10px 0}
+  #host-input{background:#202430;flex:1 1 300px;min-width:0}
+  #output,#host-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+  #host-actions strong{margin-right:auto}
+  .next-step{background:#1e3a5f;border-left:4px solid #60a5fa;white-space:pre-line}
+  .next-step.active{background:#14352c;border-color:#4ade80}
+  .next-step.failed,.status.err{background:#3b1d22;border-left:4px solid #f87171;padding:8px;color:#fecaca}
+  .badge{display:inline-block;border-radius:6px;background:#374151;padding:2px 8px;margin-right:8px;font-weight:600}
+  .active .badge{color:#86efac;background:#14532d}
+  .failed .badge,.err .badge{color:#fecaca;background:#7f1d1d}
+  #host-repair{background:#2a2d3a;color:#eee;border:1px solid #626778;margin:auto;max-width:min(480px,85vw)}
+  #host-repair::backdrop{background:#0009}
+  #host-repair button:focus-visible{outline:3px solid #93c5fd}
+  .host-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 0;border-bottom:1px solid #444}
+  .host-name{flex:1;min-width:130px;overflow-wrap:anywhere}
+  .current-host{color:#86efac}
+  .standby-host{color:#93c5fd}
+  .idle-host{color:#a3aab9}
+  @media(max-width:620px){
+    .host-name{flex-basis:100%}
+    .host-row button{margin:2px 0;padding:10px 12px}
+    #host-actions strong{flex-basis:100%}
+  }
+  .host-edit{background:#30313b;border-radius:8px;padding:10px;margin-top:10px}
+  .host-edit label{display:block;margin:6px 0}
+  .host-edit input{background:#17171a;color:#eee;border:1px solid #666;border-radius:6px;padding:10px;max-width:100%;box-sizing:border-box}
   #unsupported{display:none;background:#7f1d1d}
 </style>
 </head>
@@ -39,9 +65,23 @@
 
 <div class="card">
   <b>今つながっているデバイス</b>
-  <div id="targets"></div>
+  <div id="output"><div id="host-input" hidden></div><div id="targets"></div></div>
+  <div id="next-step" class="next-step" role="status"></div>
+  <section id="host-management" hidden aria-label="端末管理">
+    <dialog id="host-repair" aria-labelledby="repair-title" aria-describedby="repair-detail">
+      <strong id="repair-title">再登録の確認</strong>
+      <p id="repair-detail"></p>
+      <form method="dialog">
+        <button value="cancel" autofocus>キャンセル</button>
+        <button value="repair" id="repair-confirm">再登録</button>
+      </form>
+    </dialog>
+    <div id="host-actions"></div>
+    <div id="host-rows"></div>
+    <div id="host-editor"></div>
+  </section>
   <small id="target-note"></small>
-  <div class="status" id="target-status"></div>
+  <div class="status" id="target-status" role="status"></div>
   <details id="host-bond" hidden>
     <summary>Bluetooth ホスト枠の登録消去</summary>
     <div id="host-bond-slot"></div>
